@@ -771,7 +771,7 @@
   #leader-stats-list .leader-stats-info { flex: 1; min-width: 0; }
   #leader-stats-list .leader-stats-row { display: flex; justify-content: space-between; gap: 8px; }
   #leader-stats-list .leader-stats-arrows { margin-top: 2px; line-height: 0; }
-  #leader-stats-list .leader-stats-recent { display: flex; gap: 6px; margin-top: 4px; justify-content: center; }
+  #leader-stats-list .leader-stats-recent { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; justify-content: center; }
   #leader-stats-list .leader-stats-recent-item { box-sizing: border-box; width: 32px; aspect-ratio: 3/4; border-radius: 6px; overflow: hidden; border: 2px solid; flex-shrink: 0; }
   /* Without this, the inner photo box computes its OWN 3:4 aspect-ratio
      independently from the outer item's, and the two don't quite agree at
@@ -1281,6 +1281,14 @@
 <div class="modal-overlay colors-overlay" id="leader-stats-overlay">
   <div class="modal-card">
     <p class="modal-title">Estadisticas por lider</p>
+    <div class="rivals-filters">
+      <p class="rivals-filters-label">Ultimas partidas</p>
+      <div class="rivals-filter-row" style="justify-content:center" id="leader-stats-window-row">
+        <button class="rivals-sort-chip" data-window="5" type="button">Last 5</button>
+        <button class="rivals-sort-chip" data-window="10" type="button">Last 10</button>
+        <button class="rivals-sort-chip" data-window="15" type="button">Last 15</button>
+      </div>
+    </div>
     <div class="colors-list" id="leader-stats-list"></div>
     <button class="modal-btn primary" id="leader-stats-close" type="button">Cerrar</button>
   </div>
@@ -1590,6 +1598,8 @@ const leaderStatsBtn = document.getElementById('leader-stats-btn');
 const leaderStatsOverlay = document.getElementById('leader-stats-overlay');
 const leaderStatsList = document.getElementById('leader-stats-list');
 const leaderStatsClose = document.getElementById('leader-stats-close');
+const leaderStatsWindowRow = document.getElementById('leader-stats-window-row');
+let leaderStatsWindow = 5;
 const historyFilterInput = document.getElementById('history-filter-input');
 const historyColorFilterEl = document.getElementById('history-color-filter');
 let historyColorFilter = [];
@@ -2337,7 +2347,8 @@ function renderAllRivalsStats() {
 
 // Per-leader overall stats for the "Estadisticas" grid: same training-
 // exclusion convention as updateStats() (ownForStats), same streak algo.
-function leaderOverallStats(name) {
+// windowSize controls how many recent matches feed the sparkline/rival row.
+function leaderOverallStats(name, windowSize) {
   const own = matches.filter(m => m.miLider === name);
   const ownForStats = own.filter(m => m.tipo !== 'Entrenamiento');
   const total = ownForStats.length;
@@ -2352,7 +2363,7 @@ function leaderOverallStats(name) {
     running = m.resultado === 'Victoria' ? running + 1 : 0;
     if (running > longestStreak) longestStreak = running;
   });
-  const lastMatches = ownForStats.slice(-5).map(m => ({ resultado: m.resultado, liderRival: m.liderRival }));
+  const lastMatches = ownForStats.slice(-windowSize).map(m => ({ resultado: m.resultado, liderRival: m.liderRival }));
   const lastResults = lastMatches.map(m => m.resultado);
   return { hasRecord: own.length > 0, total, wins, streakCount, streakType, longestStreak, lastResults, lastMatches };
 }
@@ -2376,12 +2387,33 @@ function buildStreakSparkline(lastResults, uid) {
     // box: without it the marker scales by stroke-width and clips right at the
     // tip, which anti-aliases into a rounded point instead of a sharp one.
     '<defs><marker id="streak-arrow-' + uid + '" viewBox="0 0 12 12" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="userSpaceOnUse"><path d="M1,1 L11,6 L1,11 Z" fill="' + color + '"/></marker></defs>' +
-    '<polyline points="' + pointsAttr + '" fill="none" stroke="' + color + '" stroke-width="3" stroke-linecap="butt" stroke-linejoin="round" marker-end="url(#streak-arrow-' + uid + ')"/>' +
+    // marker-end is added in animateStreakLine() once the draw-in finishes -
+    // markers aren't clipped by stroke-dasharray, so adding it up front would
+    // show the arrowhead at the end before the line has "arrived" there.
+    '<polyline class="streak-line" data-marker-id="streak-arrow-' + uid + '" points="' + pointsAttr + '" fill="none" stroke="' + color + '" stroke-width="3" stroke-linecap="butt" stroke-linejoin="round"/>' +
     '</svg>';
 }
 
+// Draw-in animation for a sparkline already in the DOM (needs layout for
+// getTotalLength()): shrink the dash offset from the line's full length to 0,
+// then attach the arrowhead marker once the line has actually reached the end.
+function animateStreakLine(container) {
+  const line = container.querySelector('polyline.streak-line');
+  if (!line) return;
+  const len = line.getTotalLength();
+  line.style.strokeDasharray = len;
+  line.style.strokeDashoffset = len;
+  requestAnimationFrame(() => {
+    line.style.transition = 'stroke-dashoffset .8s ease-out';
+    line.style.strokeDashoffset = '0';
+  });
+  line.addEventListener('transitionend', () => {
+    line.setAttribute('marker-end', 'url(#' + line.dataset.markerId + ')');
+  }, { once: true });
+}
+
 function renderLeaderStatsGrid() {
-  let names = sortedLeaders().map(name => ({ name, s: leaderOverallStats(name) }))
+  let names = sortedLeaders().map(name => ({ name, s: leaderOverallStats(name, leaderStatsWindow) }))
     .filter(x => x.s.hasRecord)
     .sort((a, b) => b.s.total - a.s.total || a.name.localeCompare(b.name, 'es'));
 
@@ -2427,9 +2459,12 @@ function renderLeaderStatsGrid() {
     if (s.lastMatches.length) {
       const recent = document.createElement('div');
       recent.className = 'leader-stats-recent';
+      // shortcut: 3 fixed sizes instead of scaling continuously with the window, good enough for 5/10/15
+      const tileW = leaderStatsWindow <= 5 ? 32 : leaderStatsWindow <= 10 ? 22 : 16;
       s.lastMatches.forEach(m => {
         const item = document.createElement('div');
         item.className = 'leader-stats-recent-item';
+        item.style.width = tileW + 'px';
         item.style.borderColor = m.resultado === 'Victoria' ? 'var(--success)' : 'var(--danger)';
         item.title = m.liderRival + ' (' + (m.resultado === 'Victoria' ? 'V' : 'D') + ')';
         item.appendChild(buildLeaderGridPhotoBox(m.liderRival));
@@ -2440,6 +2475,7 @@ function renderLeaderStatsGrid() {
 
     card.appendChild(info);
     leaderStatsList.appendChild(card);
+    animateStreakLine(arrowsLine);
   });
 }
 
@@ -3105,7 +3141,22 @@ rivalsOverlay.addEventListener('click', (e) => {
   if (e.target === rivalsOverlay) rivalsOverlay.classList.remove('show');
 });
 
+function renderLeaderStatsWindowBtns() {
+  leaderStatsWindowRow.querySelectorAll('.rivals-sort-chip').forEach(btn => {
+    btn.className = 'rivals-sort-chip' + (Number(btn.dataset.window) === leaderStatsWindow ? ' positive' : '');
+  });
+}
+
+leaderStatsWindowRow.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-window]');
+  if (!btn) return;
+  leaderStatsWindow = Number(btn.dataset.window);
+  renderLeaderStatsWindowBtns();
+  renderLeaderStatsGrid();
+});
+
 leaderStatsBtn.addEventListener('click', () => {
+  renderLeaderStatsWindowBtns();
   renderLeaderStatsGrid();
   leaderStatsOverlay.classList.add('show');
 });
