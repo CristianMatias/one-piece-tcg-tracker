@@ -771,8 +771,22 @@
   #leader-stats-list .leader-stats-info { flex: 1; min-width: 0; }
   #leader-stats-list .leader-stats-row { display: flex; justify-content: space-between; gap: 8px; }
   #leader-stats-list .leader-stats-arrows { margin-top: 2px; line-height: 0; }
-  #leader-stats-list .leader-stats-recent { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; justify-content: center; }
+  #leader-stats-list .leader-stats-recent-wrap { display: flex; align-items: center; gap: 6px; margin-top: 4px; justify-content: center; }
+  #leader-stats-list .leader-stats-recent { display: flex; gap: 6px; }
   #leader-stats-list .leader-stats-recent-item { box-sizing: border-box; width: 32px; aspect-ratio: 3/4; border-radius: 6px; overflow: hidden; border: 2px solid; flex-shrink: 0; }
+  #leader-stats-list .leader-stats-recent-arrow {
+    flex-shrink: 0;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--text-secondary);
+    font-size: 14px;
+    line-height: 1;
+    cursor: pointer;
+  }
+  #leader-stats-list .leader-stats-recent-arrow:disabled { opacity: .35; cursor: default; }
   /* Without this, the inner photo box computes its OWN 3:4 aspect-ratio
      independently from the outer item's, and the two don't quite agree at
      this size - letting it just fill the outer box removes that mismatch. */
@@ -2412,6 +2426,62 @@ function animateStreakLine(container) {
   }, { once: true });
 }
 
+// Tiles stay at their full (5-wide) size always; with more than 5 matches
+// in the window, paging arrows flip between pages of 5 instead of shrinking.
+function buildRecentCarousel(lastMatches) {
+  const pageSize = 5;
+  const wrap = document.createElement('div');
+  wrap.className = 'leader-stats-recent-wrap';
+  const track = document.createElement('div');
+  track.className = 'leader-stats-recent';
+
+  function renderTiles(list) {
+    track.innerHTML = '';
+    list.forEach(m => {
+      const item = document.createElement('div');
+      item.className = 'leader-stats-recent-item';
+      item.style.borderColor = m.resultado === 'Victoria' ? 'var(--success)' : 'var(--danger)';
+      item.title = m.liderRival + ' (' + (m.resultado === 'Victoria' ? 'V' : 'D') + ')';
+      item.appendChild(buildLeaderGridPhotoBox(m.liderRival));
+      track.appendChild(item);
+    });
+  }
+
+  if (lastMatches.length <= pageSize) {
+    renderTiles(lastMatches);
+    wrap.appendChild(track);
+    return wrap;
+  }
+
+  const maxPage = Math.ceil(lastMatches.length / pageSize) - 1;
+  let page = maxPage; // start on the most recent page, same default as before
+
+  const prevBtn = document.createElement('button');
+  prevBtn.type = 'button';
+  prevBtn.className = 'leader-stats-recent-arrow';
+  prevBtn.setAttribute('aria-label', 'Partidas anteriores');
+  prevBtn.textContent = '‹';
+  const nextBtn = document.createElement('button');
+  nextBtn.type = 'button';
+  nextBtn.className = 'leader-stats-recent-arrow';
+  nextBtn.setAttribute('aria-label', 'Partidas siguientes');
+  nextBtn.textContent = '›';
+
+  function update() {
+    renderTiles(lastMatches.slice(page * pageSize, page * pageSize + pageSize));
+    prevBtn.disabled = page === 0;
+    nextBtn.disabled = page === maxPage;
+  }
+  prevBtn.addEventListener('click', () => { if (page > 0) { page--; update(); } });
+  nextBtn.addEventListener('click', () => { if (page < maxPage) { page++; update(); } });
+
+  update();
+  wrap.appendChild(prevBtn);
+  wrap.appendChild(track);
+  wrap.appendChild(nextBtn);
+  return wrap;
+}
+
 function renderLeaderStatsGrid() {
   let names = sortedLeaders().map(name => ({ name, s: leaderOverallStats(name, leaderStatsWindow) }))
     .filter(x => x.s.hasRecord)
@@ -2456,22 +2526,7 @@ function renderLeaderStatsGrid() {
     arrowsLine.innerHTML = buildStreakSparkline(s.lastResults, idx);
     info.appendChild(arrowsLine);
 
-    if (s.lastMatches.length) {
-      const recent = document.createElement('div');
-      recent.className = 'leader-stats-recent';
-      // shortcut: 3 fixed sizes instead of scaling continuously with the window, good enough for 5/10/15
-      const tileW = leaderStatsWindow <= 5 ? 32 : leaderStatsWindow <= 10 ? 22 : 16;
-      s.lastMatches.forEach(m => {
-        const item = document.createElement('div');
-        item.className = 'leader-stats-recent-item';
-        item.style.width = tileW + 'px';
-        item.style.borderColor = m.resultado === 'Victoria' ? 'var(--success)' : 'var(--danger)';
-        item.title = m.liderRival + ' (' + (m.resultado === 'Victoria' ? 'V' : 'D') + ')';
-        item.appendChild(buildLeaderGridPhotoBox(m.liderRival));
-        recent.appendChild(item);
-      });
-      info.appendChild(recent);
-    }
+    if (s.lastMatches.length) info.appendChild(buildRecentCarousel(s.lastMatches));
 
     card.appendChild(info);
     leaderStatsList.appendChild(card);
