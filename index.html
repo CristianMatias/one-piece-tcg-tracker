@@ -771,7 +771,11 @@
   #leader-stats-list .leader-stats-info { flex: 1; min-width: 0; }
   #leader-stats-list .leader-stats-row { display: flex; justify-content: space-between; gap: 8px; }
   #leader-stats-list .leader-stats-arrows { margin-top: 2px; line-height: 0; }
-  #leader-stats-list .leader-stats-recent-wrap { display: flex; align-items: center; gap: 6px; margin-top: 4px; justify-content: center; }
+  /* width:fit-content + margin:auto instead of justify-content:center: the
+     wrap fills the full info column, so centering its own (narrower)
+     children left them hugging one side whenever the row's content was
+     wider than expected for flex to treat the extra space as centerable. */
+  #leader-stats-list .leader-stats-recent-wrap { display: flex; align-items: center; gap: 6px; margin: 4px auto 0; width: fit-content; max-width: 100%; }
   #leader-stats-list .leader-stats-recent { display: flex; gap: 6px; }
   #leader-stats-list .leader-stats-recent-item { box-sizing: border-box; width: 40px; aspect-ratio: 3/4; border-radius: 6px; overflow: hidden; border: 2px solid; flex-shrink: 0; transition: opacity .2s ease, transform .2s ease; }
   #leader-stats-list .leader-stats-recent.is-paging .leader-stats-recent-item { opacity: 0; transform: translateY(2px); }
