@@ -2315,8 +2315,12 @@ function renderAllRivalsStats() {
   document.getElementById('rivals-title').textContent = 'Rivales de ' + selectedLeader;
   const buckets = {};
   matches.filter(m => m.miLider === selectedLeader).forEach(m => {
-    if (!buckets[m.liderRival]) buckets[m.liderRival] = { wins: 0, losses: 0 };
-    if (m.resultado === 'Victoria') buckets[m.liderRival].wins++; else buckets[m.liderRival].losses++;
+    if (!buckets[m.liderRival]) buckets[m.liderRival] = { wins: 0, losses: 0, primero: { wins: 0, losses: 0 }, segundo: { wins: 0, losses: 0 } };
+    const b = buckets[m.liderRival];
+    const win = m.resultado === 'Victoria';
+    if (win) b.wins++; else b.losses++;
+    const turnoBucket = m.turno === 'Primero' ? b.primero : m.turno === 'Segundo' ? b.segundo : null;
+    if (turnoBucket) { if (win) turnoBucket.wins++; else turnoBucket.losses++; }
   });
   const winrate = (b) => b.wins / (b.wins + b.losses);
   const total = (b) => b.wins + b.losses;
@@ -2363,6 +2367,13 @@ function renderAllRivalsStats() {
     stat.style.textAlign = 'center';
     stat.innerHTML = '<span class="perf-pct ' + (pct >= 50 ? 'good' : 'bad') + '">' + pct + '%</span> <span class="perf-sub">(' + b.wins + 'V-' + b.losses + 'D)</span>';
     card.appendChild(stat);
+
+    const turnoRate = (t) => (t.wins + t.losses) ? Math.round((t.wins / (t.wins + t.losses)) * 100) + '%' : '-';
+    const turnoLine = document.createElement('p');
+    turnoLine.className = 'perf-sub';
+    turnoLine.style.textAlign = 'center';
+    turnoLine.textContent = '1º: ' + turnoRate(b.primero) + ' · 2º: ' + turnoRate(b.segundo);
+    card.appendChild(turnoLine);
 
     rivalsRankingList.appendChild(card);
   });
