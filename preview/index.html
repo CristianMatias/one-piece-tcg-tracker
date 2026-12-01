@@ -773,7 +773,8 @@
   #leader-stats-list .leader-stats-arrows { margin-top: 2px; line-height: 0; }
   #leader-stats-list .leader-stats-recent-wrap { display: flex; align-items: center; gap: 6px; margin-top: 4px; justify-content: center; }
   #leader-stats-list .leader-stats-recent { display: flex; gap: 6px; }
-  #leader-stats-list .leader-stats-recent-item { box-sizing: border-box; width: 32px; aspect-ratio: 3/4; border-radius: 6px; overflow: hidden; border: 2px solid; flex-shrink: 0; }
+  #leader-stats-list .leader-stats-recent-item { box-sizing: border-box; width: 40px; aspect-ratio: 3/4; border-radius: 6px; overflow: hidden; border: 2px solid; flex-shrink: 0; transition: opacity .2s ease, transform .2s ease; }
+  #leader-stats-list .leader-stats-recent.is-paging .leader-stats-recent-item { opacity: 0; transform: translateY(2px); }
   #leader-stats-list .leader-stats-recent-arrow {
     flex-shrink: 0;
     width: 22px;
@@ -916,7 +917,7 @@
     .col::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
     .colors-overlay .modal-card { max-width: 900px; }
     .colors-list { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-    #leader-stats-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #leader-stats-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   }
 </style>
 </head>
@@ -2467,15 +2468,23 @@ function buildRecentCarousel(lastMatches) {
   nextBtn.setAttribute('aria-label', 'Partidas siguientes');
   nextBtn.textContent = '›';
 
-  function update() {
-    renderTiles(lastMatches.slice(page * pageSize, page * pageSize + pageSize));
+  function update(animate) {
+    if (!animate) {
+      renderTiles(lastMatches.slice(page * pageSize, page * pageSize + pageSize));
+    } else {
+      track.classList.add('is-paging');
+      setTimeout(() => { // matches the .2s fade-out in CSS on .leader-stats-recent-item
+        renderTiles(lastMatches.slice(page * pageSize, page * pageSize + pageSize));
+        requestAnimationFrame(() => track.classList.remove('is-paging'));
+      }, 200);
+    }
     prevBtn.disabled = page === 0;
     nextBtn.disabled = page === maxPage;
   }
-  prevBtn.addEventListener('click', () => { if (page > 0) { page--; update(); } });
-  nextBtn.addEventListener('click', () => { if (page < maxPage) { page++; update(); } });
+  prevBtn.addEventListener('click', () => { if (page > 0) { page--; update(true); } });
+  nextBtn.addEventListener('click', () => { if (page < maxPage) { page++; update(true); } });
 
-  update();
+  update(false);
   wrap.appendChild(prevBtn);
   wrap.appendChild(track);
   wrap.appendChild(nextBtn);
