@@ -922,6 +922,10 @@
     .colors-overlay .modal-card { max-width: 900px; }
     .colors-list { grid-template-columns: repeat(5, minmax(0, 1fr)); }
     #leader-stats-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    /* 900px (sized for the 5-col grids) isn't wide enough for 3 columns of
+       photo + stats + the 5-tile carousel row, which is what was forcing
+       the horizontal scrollbar under the grid. */
+    #leader-stats-overlay .modal-card { max-width: 1300px; }
   }
 </style>
 </head>
