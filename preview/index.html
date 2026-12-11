@@ -884,6 +884,10 @@
   .perf-pct.good { color: var(--success); }
   .perf-pct.bad { color: var(--danger); }
   .perf-sub { font-size: 11px; color: var(--text-muted); margin-top: 1px; }
+  .deck-version-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--border); font-size: 12px; }
+  .deck-version-row:last-child { border-bottom: none; }
+  .deck-version-row .deck-version-tag { color: var(--text-muted); }
+  .deck-version-row.current .deck-version-tag { color: var(--text); font-weight: 600; }
 
   .col { display: contents; }
   .tab-mazos { display: none; }
@@ -1062,6 +1066,11 @@
     <div class="section-gap">
       <p class="label">Habilidad del lider</p>
       <div id="leader-ability-box"></div>
+    </div>
+
+    <div class="section-gap" id="deck-versions-section" style="display:none;">
+      <p class="label">Versiones del mazo</p>
+      <div id="deck-versions-box"></div>
     </div>
 
     <div class="section-gap">
@@ -2154,6 +2163,7 @@ function updateStats(leaderName) {
   renderLeaderBestWorst(own);
   if (rivalsOverlay.classList.contains('show')) renderAllRivalsStats();
   if (leaderStatsOverlay.classList.contains('show')) renderLeaderStatsGrid();
+  if (currentDeck && currentDeck.leader === leaderName) renderDeckVersions();
   renderHistoryExactMatch(own);
   renderHistory(filterHistoryEntries(own));
 }
@@ -3333,7 +3343,8 @@ document.getElementById('save-btn').addEventListener('click', () => {
     mano: selections.mano,
     resultado: selections.resultado,
     tipo: selections.tipo,
-    fecha: fecha
+    fecha: fecha,
+    ...deckVersionTagFor(selectedLeader)
   };
 
   matches.push(match);
@@ -3429,7 +3440,8 @@ importFile.addEventListener('change', (e) => {
           resultado: m.resultado,
           tipo: m.tipo || 'Casual',
           torneoId: m.torneoId,
-          fecha: typeof m.fecha === 'string' ? m.fecha : new Date().toISOString().slice(0, 10)
+          fecha: typeof m.fecha === 'string' ? m.fecha : new Date().toISOString().slice(0, 10),
+          ...(m.deckId ? { deckId: m.deckId, deckVersion: m.deckVersion || 1 } : {})
         });
         existingIds.add(id);
         added++;
@@ -3652,6 +3664,18 @@ function newDeckId() {
 
 function newDeckDraft() {
   return { id: newDeckId(), name: '', leader: selectedLeader || leaders[0] || '', cards: [] };
+}
+
+// Order-independent fingerprint of a deck's cards, so pure reordering
+// (drag-and-drop) never counts as a change when deciding to version.
+function cardsSignature(cards) {
+  return cards.map(c => c.code + ':' + c.qty).sort().join(',');
+}
+
+// Current deck/version id for a leader, to stamp onto a match at creation time.
+function deckVersionTagFor(leaderName) {
+  const d = decks.find(x => x.leader === leaderName);
+  return d ? { deckId: d.id, deckVersion: d.version || 1 } : {};
 }
 
 function renderDeckChips() {
@@ -4065,6 +4089,32 @@ function defaultLeaderStat(field, leaderName) {
   return colors.length >= 2 ? '4' : '5';
 }
 
+// Win/loss breakdown per saved version of the currently loaded deck.
+// Looks the deck up fresh in `decks` (not currentDeck) so it reflects
+// whatever was actually just saved, including the version just created.
+function renderDeckVersions() {
+  const section = document.getElementById('deck-versions-section');
+  const box = document.getElementById('deck-versions-box');
+  const deck = currentDeck ? decks.find(d => d.id === currentDeck.id) : null;
+  if (!deck || !deck.versions || !deck.versions.length) {
+    section.style.display = 'none';
+    return;
+  }
+  section.style.display = '';
+  box.innerHTML = '';
+  deck.versions.slice().reverse().forEach(v => {
+    const vMatches = matches.filter(m => m.deckId === deck.id && m.deckVersion === v.version && m.tipo !== 'Entrenamiento');
+    const wins = vMatches.filter(m => m.resultado === 'Victoria').length;
+    const total = vMatches.length;
+    const row = document.createElement('div');
+    row.className = 'deck-version-row' + (v.version === deck.version ? ' current' : '');
+    const pct = total ? Math.round((wins / total) * 100) + '%' : '-';
+    row.innerHTML = '<span class="deck-version-tag">v' + v.version + (v.version === deck.version ? ' (actual)' : '') + ' · ' + v.savedAt + '</span>' +
+      '<span class="perf-sub">' + total + (total === 1 ? ' partida' : ' partidas') + ' · ' + pct + '</span>';
+    box.appendChild(row);
+  });
+}
+
 function renderLeaderStats() {
   const statsBox = document.getElementById('leader-stats-box');
   const abilityBox = document.getElementById('leader-ability-box');
@@ -4390,6 +4440,7 @@ bulkMatchesSaveBtn.addEventListener('click', () => {
   bulkMatchesError.style.display = 'none';
 
   const fecha = new Date().toISOString().slice(0, 10);
+  const deckTag = deckVersionTagFor(bulkMatchesLeader);
   bulkMatchesRows.forEach(r => {
     matches.push({
       id: Date.now().toString() + '-' + Math.random().toString(36).slice(2, 6),
@@ -4400,7 +4451,8 @@ bulkMatchesSaveBtn.addEventListener('click', () => {
       mano: r.mano || 'Regular',
       resultado: r.resultado,
       tipo: r.tipo || 'Casual',
-      fecha: fecha
+      fecha: fecha,
+      ...deckTag
     });
   });
   saveMatches();
@@ -4840,6 +4892,7 @@ function syncMazosToLeader(name) {
     renderDeckLiderSelect();
     renderDeckColorChips();
     renderLeaderStats();
+    renderDeckVersions();
     renderDeckCardsList();
     renderLeaderPhoto();
     renderDeckChips();
@@ -4853,6 +4906,7 @@ function loadDeckIntoForm(d) {
   renderDeckLiderSelect();
   renderDeckColorChips();
   renderLeaderStats();
+  renderDeckVersions();
   renderDeckCardsList();
   renderLeaderPhoto();
   renderDeckChips();
@@ -4865,6 +4919,7 @@ function startNewDeck() {
   renderDeckLiderSelect();
   renderDeckColorChips();
   renderLeaderStats();
+  renderDeckVersions();
   renderDeckCardsList();
   renderLeaderPhoto();
   renderDeckChips();
@@ -5019,10 +5074,21 @@ deckSaveBtn.addEventListener('click', () => {
 
   const toSave = JSON.parse(JSON.stringify(currentDeck));
   const idx = decks.findIndex(d => d.id === toSave.id);
+  const existing = idx >= 0 ? decks[idx] : null;
+  const changed = !existing || cardsSignature(existing.cards) !== cardsSignature(toSave.cards);
+  if (changed) {
+    toSave.version = (existing && existing.version ? existing.version : 0) + 1;
+    toSave.versions = (existing && existing.versions ? existing.versions.slice() : []);
+    toSave.versions.push({ version: toSave.version, cards: toSave.cards, savedAt: new Date().toISOString().slice(0, 10) });
+  } else {
+    toSave.version = existing.version || 1;
+    toSave.versions = existing.versions || [];
+  }
   if (idx >= 0) decks[idx] = toSave; else decks.push(toSave);
   saveDecks();
   renderDeckChips();
-  showToast('Mazo guardado');
+  renderDeckVersions();
+  showToast('Mazo guardado' + (changed && existing ? ' (nueva version v' + toSave.version + ')' : ''));
 });
 
 deckDeleteBtn.addEventListener('click', () => {
@@ -5227,6 +5293,7 @@ function confirmTorneoSave() {
   });
   saveTournaments();
 
+  const deckTag = deckVersionTagFor(torneoDraft.leader);
   torneoDraft.rounds.forEach(r => {
     matches.push({
       id: Date.now().toString() + '-' + Math.random().toString(36).slice(2, 6),
@@ -5237,7 +5304,8 @@ function confirmTorneoSave() {
       resultado: r.resultado,
       tipo: 'Torneo',
       torneoId: torneoId,
-      fecha: fecha
+      fecha: fecha,
+      ...deckTag
     });
   });
   saveMatches();
