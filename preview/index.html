@@ -886,7 +886,7 @@
   .perf-sub { font-size: 11px; color: var(--text-muted); margin-top: 1px; }
   .deck-version-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--border); font-size: 12px; }
   .deck-version-row:last-child { border-bottom: none; }
-  .deck-version-row .deck-version-tag { color: var(--text-muted); }
+  .deck-version-row .deck-version-tag { color: var(--text-muted); cursor: pointer; }
   .deck-version-row.current .deck-version-tag { color: var(--text); font-weight: 600; }
 
   .col { display: contents; }
@@ -4096,23 +4096,56 @@ function renderDeckVersions() {
   const section = document.getElementById('deck-versions-section');
   const box = document.getElementById('deck-versions-box');
   const deck = currentDeck ? decks.find(d => d.id === currentDeck.id) : null;
-  if (!deck || !deck.versions || !deck.versions.length) {
+  if (!deck) {
     section.style.display = 'none';
     return;
   }
+  // Before the deck's first save under this feature there's no versions
+  // history yet - show a stand-in v1 so pre-existing matches aren't hidden.
+  const versions = (deck.versions && deck.versions.length) ? deck.versions : [{ version: 1, savedAt: null, cards: deck.cards }];
   section.style.display = '';
   box.innerHTML = '';
-  deck.versions.slice().reverse().forEach(v => {
-    const vMatches = matches.filter(m => m.deckId === deck.id && m.deckVersion === v.version && m.tipo !== 'Entrenamiento');
+  const currentVersion = deck.version || 1;
+  versions.slice().reverse().forEach(v => {
+    let vMatches = matches.filter(m => m.deckId === deck.id && m.deckVersion === v.version);
+    // v1 also absorbs matches recorded before version-tracking existed (no deckId yet).
+    if (v.version === 1) {
+      vMatches = vMatches.concat(matches.filter(m => !m.deckId && m.miLider === deck.leader));
+    }
+    vMatches = vMatches.filter(m => m.tipo !== 'Entrenamiento');
     const wins = vMatches.filter(m => m.resultado === 'Victoria').length;
     const total = vMatches.length;
+    const isCurrent = v.version === currentVersion;
     const row = document.createElement('div');
-    row.className = 'deck-version-row' + (v.version === deck.version ? ' current' : '');
+    row.className = 'deck-version-row' + (isCurrent ? ' current' : '');
     const pct = total ? Math.round((wins / total) * 100) + '%' : '-';
-    row.innerHTML = '<span class="deck-version-tag">v' + v.version + (v.version === deck.version ? ' (actual)' : '') + ' · ' + v.savedAt + '</span>' +
-      '<span class="perf-sub">' + total + (total === 1 ? ' partida' : ' partidas') + ' · ' + pct + '</span>';
+    const label = v.name || ('v' + v.version);
+    const tag = document.createElement('span');
+    tag.className = 'deck-version-tag';
+    tag.title = 'Pulsa para renombrar';
+    tag.textContent = label + (isCurrent ? ' (actual)' : '') + (v.savedAt ? ' · ' + v.savedAt : '');
+    tag.addEventListener('click', () => renameDeckVersion(deck, v));
+    const sub = document.createElement('span');
+    sub.className = 'perf-sub';
+    sub.textContent = total + (total === 1 ? ' partida' : ' partidas') + ' · ' + pct;
+    row.appendChild(tag);
+    row.appendChild(sub);
     box.appendChild(row);
   });
+}
+
+function renameDeckVersion(deck, v) {
+  const name = prompt('Nombre para esta version:', v.name || ('v' + v.version));
+  if (name === null) return;
+  if (!deck.versions || !deck.versions.length) {
+    deck.versions = [{ version: 1, savedAt: v.savedAt || new Date().toISOString().slice(0, 10), cards: deck.cards }];
+  }
+  const target = deck.versions.find(x => x.version === v.version);
+  if (!target) return;
+  const trimmed = name.trim();
+  if (trimmed) target.name = trimmed; else delete target.name;
+  saveDecks();
+  renderDeckVersions();
 }
 
 function renderLeaderStats() {
