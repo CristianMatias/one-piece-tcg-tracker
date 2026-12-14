@@ -5110,12 +5110,20 @@ deckSaveBtn.addEventListener('click', () => {
   const existing = idx >= 0 ? decks[idx] : null;
   const changed = !existing || cardsSignature(existing.cards) !== cardsSignature(toSave.cards);
   if (changed) {
-    toSave.version = (existing && existing.version ? existing.version : 0) + 1;
-    toSave.versions = (existing && existing.versions ? existing.versions.slice() : []);
+    if (existing && (!existing.versions || !existing.versions.length)) {
+      // Deck already existed before version-tracking (no versions recorded yet):
+      // seed its pre-change state as the implicit v1, so this save becomes v2
+      // instead of appearing to overwrite v1.
+      toSave.versions = [{ version: 1, cards: existing.cards, savedAt: null }];
+      toSave.version = 2;
+    } else {
+      toSave.versions = existing && existing.versions ? existing.versions.slice() : [];
+      toSave.version = (toSave.versions.length ? Math.max(...toSave.versions.map(v => v.version)) : 0) + 1;
+    }
     toSave.versions.push({ version: toSave.version, cards: toSave.cards, savedAt: new Date().toISOString().slice(0, 10) });
   } else {
-    toSave.version = existing.version || 1;
     toSave.versions = existing.versions || [];
+    toSave.version = toSave.versions.length ? Math.max(...toSave.versions.map(v => v.version)) : (existing.version || 1);
   }
   if (idx >= 0) decks[idx] = toSave; else decks.push(toSave);
   saveDecks();
