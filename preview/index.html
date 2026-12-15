@@ -304,8 +304,15 @@
   .card-cell .cell-del { right: 2px; }
   .card-cell .cell-drag-handle { left: 2px; cursor: grab; touch-action: none; }
   .card-cell .cell-info-btn { right: 24px; font-style: italic; font-weight: 700; font-family: Georgia, serif; }
+  #card-info-overlay .modal-card { max-width: 440px; max-height: 85vh; overflow-y: auto; }
+  .card-info-photo-wrap {
+    width: 140px;
+    margin: 0 auto 10px;
+    filter: drop-shadow(0 4px 10px rgba(0, 0, 0, .3));
+  }
   #card-info-name {
-    font-size: 13px;
+    font-size: 14px;
+    font-weight: 600;
     text-align: center;
     margin: 0 0 2px;
     cursor: pointer;
@@ -316,9 +323,14 @@
     text-align: center;
     color: var(--text-muted);
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    margin: 0 0 12px;
+    margin: 0;
   }
-  .tag-chips-wrap { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .card-info-section { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+  .card-info-tag-group + .card-info-tag-group { margin-top: 10px; }
+  .card-info-tag-group-label { font-size: 10.5px; color: var(--text-muted); margin: 0 0 5px; text-transform: uppercase; letter-spacing: .02em; }
+  .tag-chips-wrap { display: flex; flex-wrap: wrap; gap: 6px; }
+  .effect-text-block { margin-top: 8px; }
+  .effect-text-block textarea { font-size: 12px; }
   .card-cell.dragging {
     opacity: .55;
     box-shadow: 0 6px 16px rgba(0, 0, 0, .3);
@@ -1369,27 +1381,29 @@
 
 <div class="modal-overlay" id="card-info-overlay">
   <div class="modal-card">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
       <p class="modal-title" style="margin:0;">Ficha de carta</p>
       <button class="modal-btn" id="card-info-close" type="button">Cerrar</button>
     </div>
-    <div id="card-info-photo-wrap" style="width:120px; margin:0 auto 10px;"></div>
+    <div id="card-info-photo-wrap" class="card-info-photo-wrap"></div>
     <p id="card-info-name"></p>
     <p id="card-info-code"></p>
 
-    <p class="label">Tipo</p>
-    <div class="tag-chips-wrap" id="card-info-tipo-chips"></div>
+    <div class="card-info-section">
+      <p class="label">Tipo</p>
+      <div class="tag-chips-wrap" id="card-info-tipo-chips"></div>
+    </div>
 
-    <div id="card-info-counter-row" style="display:none;">
+    <div id="card-info-counter-row" class="card-info-section" style="display:none;">
       <p class="label">Counter</p>
       <div class="tag-chips-wrap" id="card-info-counter-chips"></div>
     </div>
 
-    <div id="card-info-effects-row" style="display:none;">
+    <div id="card-info-effects-row" class="card-info-section" style="display:none;">
       <p class="label" id="card-info-effects-label">Tipos de efecto</p>
-      <div class="tag-chips-wrap" id="card-info-effects-chips"></div>
+      <div id="card-info-effects-chips"></div>
       <div id="card-info-effects-texts"></div>
-      <button class="modal-btn" id="card-info-add-effect-btn" type="button" style="margin-top:8px; font-size:11px;">+ Anadir otro</button>
+      <button class="modal-btn" id="card-info-add-effect-btn" type="button" style="margin-top:10px; font-size:11px;">+ Anadir otro</button>
     </div>
   </div>
 </div>
@@ -4740,14 +4754,18 @@ let cardInfoTarget = null;
 const CARD_TIPOS = ['Character', 'Stage', 'Event'];
 const CARD_COUNTER_VALUES = ['0', '+1000', '+2000'];
 const EVENT_EFFECT_TAGS = ['Main', 'On Play', 'Counter'];
-// Character effects cover both keywords and timing triggers - there are
-// many more of these than Event's fixed 3, so the list below is a common
-// starting set and "+ Anadir otro" covers anything it's missing.
-const CHARACTER_EFFECT_TAGS = [
-  'On Play', 'When Attacking', 'On Block', 'On K.O.', 'Main', 'Trigger',
-  'End of Turn', 'Your Turn', "Opponent's Turn",
-  'Rush', 'Blocker', 'Double Attack', 'Banish'
+// Character effects, from the official glossary (onepiece.gg/rules/glossary):
+// when an effect activates (timing terms) plus the separate keyword
+// abilities, grouped for display. "Efecto base" covers a plain passive
+// effect with no bracketed timing. "+ Anadir otro" covers anything missing.
+const CHARACTER_TIMING_TAGS = [
+  'Efecto base', 'Activate: Main', 'On Play', 'When Attacking', 'On Block',
+  "On Your Opponent's Attack", 'On K.O.', 'End of Your Turn',
+  "End of Your Opponent's Turn", 'Trigger', 'Once Per Turn', 'Your Turn',
+  "Opponent's Turn"
 ];
+const CHARACTER_KEYWORD_TAGS = ['Rush', 'Blocker', 'Double Attack', 'Banish', 'Unblockable'];
+const CHARACTER_EFFECT_TAGS = CHARACTER_TIMING_TAGS.concat(CHARACTER_KEYWORD_TAGS);
 
 function openCardInfoModal(code) {
   cardInfoTarget = code;
@@ -4817,24 +4835,49 @@ function renderCardInfoModal() {
     cardInfoEffectsLabel.textContent = tipo === 'Event' ? 'Tipos de efecto' : 'Efectos';
     const known = tipo === 'Event' ? EVENT_EFFECT_TAGS : CHARACTER_EFFECT_TAGS;
     const selected = Object.keys(info.effects || {});
+    const customTags = selected.filter(t => !known.includes(t));
     // Custom tags already saved that aren't in the known list stay visible too.
-    const allTags = known.concat(selected.filter(t => !known.includes(t)));
-    cardInfoEffectsChips.innerHTML = '';
-    allTags.forEach(tag => {
-      const chip = document.createElement('button');
-      chip.type = 'button';
-      chip.className = 'rivals-sort-chip' + (selected.includes(tag) ? ' positive' : '');
-      chip.textContent = tag;
-      chip.addEventListener('click', () => {
-        cardInfo[code] = cardInfo[code] || {};
-        const effects = cardInfo[code].effects || {};
-        if (tag in effects) delete effects[tag]; else effects[tag] = '';
-        if (Object.keys(effects).length) cardInfo[code].effects = effects; else delete cardInfo[code].effects;
-        saveCardInfo();
-        renderCardInfoModal();
+    const allTags = known.concat(customTags);
+    const toggleEffectTag = (tag) => {
+      cardInfo[code] = cardInfo[code] || {};
+      const effects = cardInfo[code].effects || {};
+      if (tag in effects) delete effects[tag]; else effects[tag] = '';
+      if (Object.keys(effects).length) cardInfo[code].effects = effects; else delete cardInfo[code].effects;
+      saveCardInfo();
+      renderCardInfoModal();
+    };
+    const buildTagChipsWrap = (tags) => {
+      const wrap = document.createElement('div');
+      wrap.className = 'tag-chips-wrap';
+      tags.forEach(tag => {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'rivals-sort-chip' + (selected.includes(tag) ? ' positive' : '');
+        chip.textContent = tag;
+        chip.addEventListener('click', () => toggleEffectTag(tag));
+        wrap.appendChild(chip);
       });
-      cardInfoEffectsChips.appendChild(chip);
-    });
+      return wrap;
+    };
+    const buildTagGroup = (label, tags) => {
+      const group = document.createElement('div');
+      group.className = 'card-info-tag-group';
+      const groupLabel = document.createElement('p');
+      groupLabel.className = 'card-info-tag-group-label';
+      groupLabel.textContent = label;
+      group.appendChild(groupLabel);
+      group.appendChild(buildTagChipsWrap(tags));
+      return group;
+    };
+
+    cardInfoEffectsChips.innerHTML = '';
+    if (tipo === 'Event') {
+      cardInfoEffectsChips.appendChild(buildTagChipsWrap(allTags));
+    } else {
+      cardInfoEffectsChips.appendChild(buildTagGroup('Activaciones', CHARACTER_TIMING_TAGS));
+      cardInfoEffectsChips.appendChild(buildTagGroup('Palabras clave', CHARACTER_KEYWORD_TAGS));
+      if (customTags.length) cardInfoEffectsChips.appendChild(buildTagGroup('Personalizados', customTags));
+    }
     cardInfoAddEffectBtn.style.display = tipo === 'Character' ? '' : 'none';
 
     // One text box per selected tag, to write that effect's actual text.
