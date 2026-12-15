@@ -283,7 +283,8 @@
   .card-cell .cell-controls { display: flex; justify-content: center; gap: 4px; margin-top: 5px; }
   .card-cell .cell-controls .qty-btn { width: 18px; height: 18px; font-size: 11px; }
   .card-cell .cell-del,
-  .card-cell .cell-drag-handle {
+  .card-cell .cell-drag-handle,
+  .card-cell .cell-info-btn {
     position: absolute;
     top: 2px;
     width: 20px;
@@ -302,6 +303,22 @@
   }
   .card-cell .cell-del { right: 2px; }
   .card-cell .cell-drag-handle { left: 2px; cursor: grab; touch-action: none; }
+  .card-cell .cell-info-btn { right: 24px; font-style: italic; font-weight: 700; font-family: Georgia, serif; }
+  #card-info-name {
+    font-size: 13px;
+    text-align: center;
+    margin: 0 0 2px;
+    cursor: pointer;
+  }
+  #card-info-name:hover { text-decoration: underline; }
+  #card-info-code {
+    font-size: 11px;
+    text-align: center;
+    color: var(--text-muted);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    margin: 0 0 12px;
+  }
+  .tag-chips-wrap { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
   .card-cell.dragging {
     opacity: .55;
     box-shadow: 0 6px 16px rgba(0, 0, 0, .3);
@@ -1350,6 +1367,32 @@
   </div>
 </div>
 
+<div class="modal-overlay" id="card-info-overlay">
+  <div class="modal-card">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+      <p class="modal-title" style="margin:0;">Ficha de carta</p>
+      <button class="modal-btn" id="card-info-close" type="button">Cerrar</button>
+    </div>
+    <div id="card-info-photo-wrap" style="width:120px; margin:0 auto 10px;"></div>
+    <p id="card-info-name"></p>
+    <p id="card-info-code"></p>
+
+    <p class="label">Tipo</p>
+    <div class="tag-chips-wrap" id="card-info-tipo-chips"></div>
+
+    <div id="card-info-counter-row" style="display:none;">
+      <p class="label">Counter</p>
+      <div class="tag-chips-wrap" id="card-info-counter-chips"></div>
+    </div>
+
+    <div id="card-info-effects-row" style="display:none;">
+      <p class="label" id="card-info-effects-label">Tipos de efecto</p>
+      <div class="tag-chips-wrap" id="card-info-effects-chips"></div>
+      <button class="modal-btn" id="card-info-add-effect-btn" type="button" style="margin-top:8px; font-size:11px;">+ Anadir otro</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="edit-match-overlay">
   <div class="modal-card">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
@@ -1427,6 +1470,7 @@ const LEADER_PHOTOS_KEY = 'op_tcg_leader_photos';
 const TOURNAMENTS_KEY = 'op_tcg_tournaments';
 const CARD_PHOTOS_KEY = 'op_tcg_card_photos';
 const CARD_NAMES_KEY = 'op_tcg_card_names';
+const CARD_INFO_KEY = 'op_tcg_card_info';
 const LEADER_STATS_KEY = 'op_tcg_leader_stats';
 const LEADER_CARD_CODES_KEY = 'op_tcg_leader_card_codes';
 
@@ -1595,6 +1639,7 @@ let currentDeck = null;
 let leaderPhotos = {};
 let cardPhotos = {};
 let cardNames = {};
+let cardInfo = {};
 let leaderStats = {};
 let leaderCardCodes = {};
 let tournaments = [];
@@ -1922,6 +1967,27 @@ async function saveCardNames() {
     await idbSet(CARD_NAMES_KEY, cardNames);
   } catch (e) {
     showToast('No se pudo guardar el nombre en el telefono');
+  }
+}
+
+// Ficha de carta (tipo, counter, efectos) - igual que cardNames, keyed
+// por codigo y compartida entre todos los mazos.
+async function loadCardInfo() {
+  if (!HAS_STORAGE) return {};
+  try {
+    const parsed = await idbGet(CARD_INFO_KEY);
+    return (parsed && typeof parsed === 'object') ? parsed : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+async function saveCardInfo() {
+  if (!HAS_STORAGE) return;
+  try {
+    await idbSet(CARD_INFO_KEY, cardInfo);
+  } catch (e) {
+    showToast('No se pudo guardar la ficha en el telefono');
   }
 }
 
@@ -2771,6 +2837,7 @@ decks = await loadDecks();
 leaderPhotos = await loadLeaderPhotos();
 cardPhotos = await loadCardPhotos();
 cardNames = await loadCardNames();
+cardInfo = await loadCardInfo();
 leaderStats = await loadLeaderStats();
 leaderCardCodes = await loadLeaderCardCodes();
 leaders = await loadLeaders();
@@ -3999,6 +4066,7 @@ cardPhotoInput.addEventListener('change', async (e) => {
     cardPhotos[cardPhotoUploadTarget] = await readAndResizeImage(file, 300, 0.8);
     saveCardPhotos();
     renderDeckCardsList();
+    if (cardInfoOverlay.classList.contains('show')) renderCardInfoModal();
     showToast('Foto cargada');
   } catch (err) {
     showToast('No se pudo cargar la imagen');
@@ -4653,6 +4721,145 @@ function cardNameSpan(code) {
   return span;
 }
 
+const cardInfoOverlay = document.getElementById('card-info-overlay');
+const cardInfoCloseBtn = document.getElementById('card-info-close');
+const cardInfoPhotoWrap = document.getElementById('card-info-photo-wrap');
+const cardInfoNameEl = document.getElementById('card-info-name');
+const cardInfoCodeEl = document.getElementById('card-info-code');
+const cardInfoTipoChips = document.getElementById('card-info-tipo-chips');
+const cardInfoCounterRow = document.getElementById('card-info-counter-row');
+const cardInfoCounterChips = document.getElementById('card-info-counter-chips');
+const cardInfoEffectsRow = document.getElementById('card-info-effects-row');
+const cardInfoEffectsLabel = document.getElementById('card-info-effects-label');
+const cardInfoEffectsChips = document.getElementById('card-info-effects-chips');
+const cardInfoAddEffectBtn = document.getElementById('card-info-add-effect-btn');
+let cardInfoTarget = null;
+
+const CARD_TIPOS = ['Character', 'Stage', 'Event'];
+const CARD_COUNTER_VALUES = ['0', '+1000', '+2000'];
+const EVENT_EFFECT_TAGS = ['Main', 'On Play', 'Counter'];
+// Character effects cover both keywords and timing triggers - there are
+// many more of these than Event's fixed 3, so the list below is a common
+// starting set and "+ Anadir otro" covers anything it's missing.
+const CHARACTER_EFFECT_TAGS = [
+  'On Play', 'When Attacking', 'On Block', 'On K.O.', 'Main', 'Trigger',
+  'End of Turn', 'Your Turn', "Opponent's Turn",
+  'Rush', 'Blocker', 'Double Attack', 'Banish'
+];
+
+function openCardInfoModal(code) {
+  cardInfoTarget = code;
+  renderCardInfoModal();
+  cardInfoOverlay.classList.add('show');
+}
+
+function renderCardInfoModal() {
+  const code = cardInfoTarget;
+  if (!code) return;
+  const info = cardInfo[code] || {};
+
+  cardInfoPhotoWrap.innerHTML = '';
+  cardInfoPhotoWrap.appendChild(cardPhotoBox(code));
+
+  cardInfoNameEl.textContent = cardNames[code] || '+ nombre';
+  cardInfoNameEl.style.cssText = cardNames[code] ? '' : 'color:var(--text-muted); font-style:italic;';
+  cardInfoCodeEl.textContent = code;
+
+  cardInfoTipoChips.innerHTML = '';
+  CARD_TIPOS.forEach(t => {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'rivals-sort-chip' + (info.tipo === t ? ' positive' : '');
+    chip.textContent = t;
+    chip.addEventListener('click', () => {
+      cardInfo[code] = cardInfo[code] || {};
+      cardInfo[code].tipo = cardInfo[code].tipo === t ? undefined : t;
+      if (!cardInfo[code].tipo) delete cardInfo[code].tipo;
+      saveCardInfo();
+      renderCardInfoModal();
+    });
+    cardInfoTipoChips.appendChild(chip);
+  });
+
+  const tipo = (cardInfo[code] || {}).tipo;
+  cardInfoCounterRow.style.display = tipo === 'Character' ? '' : 'none';
+  cardInfoEffectsRow.style.display = (tipo === 'Character' || tipo === 'Event') ? '' : 'none';
+
+  if (tipo === 'Character') {
+    cardInfoCounterChips.innerHTML = '';
+    CARD_COUNTER_VALUES.forEach(v => {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'rivals-sort-chip' + (info.counter === v ? ' positive' : '');
+      chip.textContent = v;
+      chip.addEventListener('click', () => {
+        cardInfo[code] = cardInfo[code] || {};
+        cardInfo[code].counter = cardInfo[code].counter === v ? undefined : v;
+        if (!cardInfo[code].counter) delete cardInfo[code].counter;
+        saveCardInfo();
+        renderCardInfoModal();
+      });
+      cardInfoCounterChips.appendChild(chip);
+    });
+  }
+
+  if (tipo === 'Character' || tipo === 'Event') {
+    cardInfoEffectsLabel.textContent = tipo === 'Event' ? 'Tipos de efecto' : 'Efectos';
+    const known = tipo === 'Event' ? EVENT_EFFECT_TAGS : CHARACTER_EFFECT_TAGS;
+    const current = info.timings || [];
+    // Custom tags already saved that aren't in the known list stay visible too.
+    const allTags = known.concat(current.filter(t => !known.includes(t)));
+    cardInfoEffectsChips.innerHTML = '';
+    allTags.forEach(tag => {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'rivals-sort-chip' + (current.includes(tag) ? ' positive' : '');
+      chip.textContent = tag;
+      chip.addEventListener('click', () => {
+        cardInfo[code] = cardInfo[code] || {};
+        const list = cardInfo[code].timings || [];
+        cardInfo[code].timings = list.includes(tag) ? list.filter(x => x !== tag) : list.concat([tag]);
+        if (!cardInfo[code].timings.length) delete cardInfo[code].timings;
+        saveCardInfo();
+        renderCardInfoModal();
+      });
+      cardInfoEffectsChips.appendChild(chip);
+    });
+    cardInfoAddEffectBtn.style.display = tipo === 'Character' ? '' : 'none';
+  }
+}
+
+cardInfoNameEl.addEventListener('click', () => {
+  const code = cardInfoTarget;
+  if (!code) return;
+  const input = window.prompt('Nombre de la carta ' + code + ':', cardNames[code] || '');
+  if (input === null) return;
+  const trimmed = input.trim();
+  if (trimmed) cardNames[code] = trimmed; else delete cardNames[code];
+  saveCardNames();
+  renderCardInfoModal();
+  renderDeckCardsList();
+});
+
+cardInfoAddEffectBtn.addEventListener('click', () => {
+  const code = cardInfoTarget;
+  if (!code) return;
+  const name = window.prompt('Nombre del efecto:');
+  if (!name) return;
+  const trimmed = name.trim();
+  if (!trimmed) return;
+  cardInfo[code] = cardInfo[code] || {};
+  const list = cardInfo[code].timings || [];
+  if (!list.includes(trimmed)) cardInfo[code].timings = list.concat([trimmed]);
+  saveCardInfo();
+  renderCardInfoModal();
+});
+
+cardInfoCloseBtn.addEventListener('click', () => cardInfoOverlay.classList.remove('show'));
+cardInfoOverlay.addEventListener('click', (e) => {
+  if (e.target === cardInfoOverlay) cardInfoOverlay.classList.remove('show');
+});
+
 // The leader (currentDeck.cards[0]) is never shown in this list - it
 // already has its own dedicated "Foto del lider" section above, so
 // repeating it here would just be a redundant, non-editable entry.
@@ -4694,6 +4901,14 @@ function renderDeckCardsList() {
     cell.appendChild(codeSpan);
 
     cell.appendChild(cardNameSpan(c.code));
+
+    const infoBtn = document.createElement('button');
+    infoBtn.type = 'button';
+    infoBtn.className = 'cell-info-btn';
+    infoBtn.setAttribute('aria-label', 'Ficha de ' + c.code);
+    infoBtn.textContent = 'i';
+    infoBtn.addEventListener('click', (e) => { e.stopPropagation(); openCardInfoModal(c.code); });
+    cell.appendChild(infoBtn);
 
     const qtySpan = document.createElement('span');
     qtySpan.className = 'cell-qty';
