@@ -1388,6 +1388,7 @@
     <div id="card-info-effects-row" style="display:none;">
       <p class="label" id="card-info-effects-label">Tipos de efecto</p>
       <div class="tag-chips-wrap" id="card-info-effects-chips"></div>
+      <div id="card-info-effects-texts"></div>
       <button class="modal-btn" id="card-info-add-effect-btn" type="button" style="margin-top:8px; font-size:11px;">+ Anadir otro</button>
     </div>
   </div>
@@ -4732,6 +4733,7 @@ const cardInfoCounterChips = document.getElementById('card-info-counter-chips');
 const cardInfoEffectsRow = document.getElementById('card-info-effects-row');
 const cardInfoEffectsLabel = document.getElementById('card-info-effects-label');
 const cardInfoEffectsChips = document.getElementById('card-info-effects-chips');
+const cardInfoEffectsTexts = document.getElementById('card-info-effects-texts');
 const cardInfoAddEffectBtn = document.getElementById('card-info-add-effect-btn');
 let cardInfoTarget = null;
 
@@ -4804,28 +4806,62 @@ function renderCardInfoModal() {
   }
 
   if (tipo === 'Character' || tipo === 'Event') {
+    // Legacy shape from before per-effect text boxes existed: a plain list
+    // of selected tags with no text yet - migrate it once, in place.
+    if (info.timings) {
+      info.effects = info.effects || {};
+      info.timings.forEach(t => { if (!(t in info.effects)) info.effects[t] = ''; });
+      delete info.timings;
+      saveCardInfo();
+    }
     cardInfoEffectsLabel.textContent = tipo === 'Event' ? 'Tipos de efecto' : 'Efectos';
     const known = tipo === 'Event' ? EVENT_EFFECT_TAGS : CHARACTER_EFFECT_TAGS;
-    const current = info.timings || [];
+    const selected = Object.keys(info.effects || {});
     // Custom tags already saved that aren't in the known list stay visible too.
-    const allTags = known.concat(current.filter(t => !known.includes(t)));
+    const allTags = known.concat(selected.filter(t => !known.includes(t)));
     cardInfoEffectsChips.innerHTML = '';
     allTags.forEach(tag => {
       const chip = document.createElement('button');
       chip.type = 'button';
-      chip.className = 'rivals-sort-chip' + (current.includes(tag) ? ' positive' : '');
+      chip.className = 'rivals-sort-chip' + (selected.includes(tag) ? ' positive' : '');
       chip.textContent = tag;
       chip.addEventListener('click', () => {
         cardInfo[code] = cardInfo[code] || {};
-        const list = cardInfo[code].timings || [];
-        cardInfo[code].timings = list.includes(tag) ? list.filter(x => x !== tag) : list.concat([tag]);
-        if (!cardInfo[code].timings.length) delete cardInfo[code].timings;
+        const effects = cardInfo[code].effects || {};
+        if (tag in effects) delete effects[tag]; else effects[tag] = '';
+        if (Object.keys(effects).length) cardInfo[code].effects = effects; else delete cardInfo[code].effects;
         saveCardInfo();
         renderCardInfoModal();
       });
       cardInfoEffectsChips.appendChild(chip);
     });
     cardInfoAddEffectBtn.style.display = tipo === 'Character' ? '' : 'none';
+
+    // One text box per selected tag, to write that effect's actual text.
+    cardInfoEffectsTexts.innerHTML = '';
+    allTags.filter(t => selected.includes(t)).forEach(tag => {
+      const block = document.createElement('div');
+      block.className = 'effect-text-block';
+      const label = document.createElement('p');
+      label.className = 'label';
+      label.style.cssText = 'margin:8px 0 2px; font-size:11px;';
+      label.textContent = tag;
+      const ta = document.createElement('textarea');
+      ta.rows = 2;
+      ta.placeholder = 'Texto del efecto...';
+      ta.value = (info.effects || {})[tag] || '';
+      ta.addEventListener('blur', () => {
+        cardInfo[code] = cardInfo[code] || {};
+        cardInfo[code].effects = cardInfo[code].effects || {};
+        cardInfo[code].effects[tag] = ta.value;
+        saveCardInfo();
+      });
+      block.appendChild(label);
+      block.appendChild(ta);
+      cardInfoEffectsTexts.appendChild(block);
+    });
+  } else {
+    cardInfoEffectsTexts.innerHTML = '';
   }
 }
 
@@ -4849,8 +4885,8 @@ cardInfoAddEffectBtn.addEventListener('click', () => {
   const trimmed = name.trim();
   if (!trimmed) return;
   cardInfo[code] = cardInfo[code] || {};
-  const list = cardInfo[code].timings || [];
-  if (!list.includes(trimmed)) cardInfo[code].timings = list.concat([trimmed]);
+  cardInfo[code].effects = cardInfo[code].effects || {};
+  if (!(trimmed in cardInfo[code].effects)) cardInfo[code].effects[trimmed] = '';
   saveCardInfo();
   renderCardInfoModal();
 });
