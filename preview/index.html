@@ -304,7 +304,7 @@
   .card-cell .cell-del { right: 2px; }
   .card-cell .cell-drag-handle { left: 2px; cursor: grab; touch-action: none; }
   .card-cell .cell-info-btn { right: 24px; font-style: italic; font-weight: 700; font-family: Georgia, serif; }
-  #card-info-overlay .modal-card { max-width: 440px; max-height: 85vh; overflow-y: auto; }
+  #card-info-overlay .modal-card { max-width: 640px; max-height: 85vh; overflow-y: auto; }
   .card-info-photo-wrap {
     width: 140px;
     margin: 0 auto 10px;
@@ -1013,6 +1013,8 @@
         <select class="select leader-preview-select" id="rival-select" style="display:none;"></select>
       </div>
     </div>
+
+    <p class="perf-sub" id="matchup-insight" style="display:none; margin:6px 0 0;"></p>
 
     <div class="section-gap">
       <p class="label">Tipo de partida</p>
@@ -2061,6 +2063,43 @@ function photoBoxContentHtml(name) {
   return photo ? '<img src="' + photo + '" alt="' + escapeHtml(name) + '" />' : placeholderImageSvg();
 }
 
+// Shown next to the leader pickers in Registro once both a leader and a
+// rival are picked: win% specifically against that rival, plus a turn-order
+// (ir primero/segundo) recommendation from this leader's overall history.
+function renderMatchupInsight() {
+  const el = document.getElementById('matchup-insight');
+  if (!el) return;
+  if (!selectedLeader || !selectedRival) {
+    el.style.display = 'none';
+    return;
+  }
+
+  const ownForStats = matches.filter(m => m.miLider === selectedLeader && m.tipo !== 'Entrenamiento');
+  const vsRival = ownForStats.filter(m => m.liderRival === selectedRival);
+  const rate = (arr) => arr.length ? Math.round((arr.filter(m => m.resultado === 'Victoria').length / arr.length) * 100) : null;
+  const pRate = rate(ownForStats.filter(m => m.turno === 'Primero'));
+  const sRate = rate(ownForStats.filter(m => m.turno === 'Segundo'));
+
+  const parts = [];
+  const vsRate = rate(vsRival);
+  parts.push(vsRate !== null
+    ? vsRate + '% contra ' + selectedRival + ' (' + vsRival.length + (vsRival.length === 1 ? ' partida' : ' partidas') + ')'
+    : 'Sin historial contra ' + selectedRival);
+
+  if (pRate !== null && sRate !== null) {
+    if (pRate > sRate) parts.push('Te conviene ir primero (' + pRate + '% vs ' + sRate + '%)');
+    else if (sRate > pRate) parts.push('Te conviene ir segundo (' + sRate + '% vs ' + pRate + '%)');
+    else parts.push('Indiferente ir primero o segundo (' + pRate + '% ambos)');
+  } else if (pRate !== null) {
+    parts.push('Solo hay historial yendo primero (' + pRate + '%)');
+  } else if (sRate !== null) {
+    parts.push('Solo hay historial yendo segundo (' + sRate + '%)');
+  }
+
+  el.textContent = parts.join(' · ');
+  el.style.display = '';
+}
+
 function renderLeaderPreview() {
   const miBox = document.getElementById('mi-lider-photo-box');
   const rivalBox = document.getElementById('rival-photo-box');
@@ -2072,6 +2111,7 @@ function renderLeaderPreview() {
     rivalBox.innerHTML = photoBoxContentHtml(selectedRival);
     rivalBox.classList.toggle('clickable', !!selectedRival && !leaderPhotos[selectedRival]);
   }
+  renderMatchupInsight();
 }
 
 // Listeners are attached once (not re-added on every render) and read the
