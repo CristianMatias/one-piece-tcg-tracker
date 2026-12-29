@@ -2209,9 +2209,9 @@ function filterHistoryEntries(own) {
       return historyColorFilter.every(c => colors.includes(c));
     });
   }
-  const q = historyFilterInput ? historyFilterInput.value.trim().toLowerCase() : '';
-  if (q) {
-    filtered = filtered.filter(m => m.liderRival.toLowerCase().includes(q));
+  const q = historyFilterInput ? historyFilterInput.value : '';
+  if (q.trim()) {
+    filtered = filtered.filter(m => matchesSearchQuery(m.liderRival, q));
   }
   return filtered;
 }
@@ -2695,6 +2695,16 @@ function renderLeaderStatsGrid() {
 
 // Builds the text a leader is searchable by: its name plus its color
 // names, so typing "law" or "rojo" both find the right options.
+// Multi-word search: every space-separated word in the query must appear
+// somewhere in the text (in any order), so "Luffy Gear" matches a name like
+// "Luffy (Gear 3) G" even though the words aren't contiguous there.
+function matchesSearchQuery(text, query) {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  const haystack = text.toLowerCase();
+  return q.split(/\s+/).filter(Boolean).every(word => haystack.includes(word));
+}
+
 function leaderSearchText(name) {
   const colors = leaderColors[name] || [];
   const colorNames = colors.map(c => COLOR_NAMES[c] || '').join(' ');
@@ -2727,9 +2737,7 @@ function createLeaderCombo(input, dropdown, selectEl) {
   document.body.appendChild(dropdown);
 
   function matchesFor(query) {
-    const q = query.trim().toLowerCase();
-    if (!q) return sortedLeaders();
-    return sortedLeaders().filter(name => leaderSearchText(name).includes(q));
+    return sortedLeaders().filter(name => matchesSearchQuery(leaderSearchText(name), query));
   }
 
   function setSelectValue(name) {
