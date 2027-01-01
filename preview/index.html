@@ -917,6 +917,16 @@
   .deck-version-row:last-child { border-bottom: none; }
   .deck-version-row .deck-version-tag { color: var(--text-muted); cursor: pointer; }
   .deck-version-row.current .deck-version-tag { color: var(--text); font-weight: 600; }
+  .deck-version-diff-btn { font-size: 11px; padding: 2px 8px; }
+  #deck-version-diff-overlay .modal-card { max-width: 820px; max-height: 85vh; overflow-y: auto; }
+  .diff-card-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--border); }
+  .diff-card-row:last-child { border-bottom: none; }
+  .diff-card-photo { width: 44px; flex-shrink: 0; }
+  .diff-card-info { flex: 1; min-width: 0; font-size: 13px; }
+  .diff-card-info .diff-card-code { display: block; font-size: 10px; color: var(--text-muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .diff-card-qty { font-size: 13px; font-weight: 600; white-space: nowrap; }
+  .diff-card-qty.added { color: var(--success); }
+  .diff-card-qty.removed { color: var(--danger); }
 
   .col { display: contents; }
   .tab-mazos { display: none; }
@@ -1407,6 +1417,16 @@
       <div id="card-info-effects-texts"></div>
       <button class="modal-btn" id="card-info-add-effect-btn" type="button" style="margin-top:10px; font-size:11px;">+ Anadir otro</button>
     </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="deck-version-diff-overlay">
+  <div class="modal-card">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+      <p class="modal-title" id="deck-version-diff-title" style="margin:0;">Cambios</p>
+      <button class="modal-btn" id="deck-version-diff-close" type="button">Cerrar</button>
+    </div>
+    <div id="deck-version-diff-box"></div>
   </div>
 </div>
 
@@ -4260,6 +4280,14 @@ function renderDeckVersions() {
     sub.className = 'perf-sub';
     sub.textContent = total + (total === 1 ? ' partida' : ' partidas') + ' · ' + pct;
     row.appendChild(tag);
+    if (!isCurrent) {
+      const diffBtn = document.createElement('button');
+      diffBtn.type = 'button';
+      diffBtn.className = 'modal-btn deck-version-diff-btn';
+      diffBtn.textContent = 'Ver cambios';
+      diffBtn.addEventListener('click', () => openDeckVersionDiff(deck, v));
+      row.appendChild(diffBtn);
+    }
     row.appendChild(sub);
     box.appendChild(row);
   });
@@ -4278,6 +4306,79 @@ function renameDeckVersion(deck, v) {
   saveDecks();
   renderDeckVersions();
 }
+
+// Cards that differ (added, quitada, or qty changed) between a past deck
+// version and the deck's current cards.
+function deckCardsDiff(oldCards, newCards) {
+  const oldMap = new Map(oldCards.map(c => [c.code, c.qty]));
+  const newMap = new Map(newCards.map(c => [c.code, c.qty]));
+  const codes = new Set([...oldMap.keys(), ...newMap.keys()]);
+  const diffs = [];
+  codes.forEach(code => {
+    const oldQty = oldMap.get(code) || 0;
+    const newQty = newMap.get(code) || 0;
+    if (oldQty !== newQty) diffs.push({ code, oldQty, newQty });
+  });
+  return diffs;
+}
+
+function openDeckVersionDiff(deck, v) {
+  const title = document.getElementById('deck-version-diff-title');
+  const box = document.getElementById('deck-version-diff-box');
+  const label = v.name || ('v' + v.version);
+  title.textContent = label + ' vs actual';
+  box.innerHTML = '';
+
+  const diffs = deckCardsDiff(v.cards, deck.cards);
+  if (!diffs.length) {
+    box.innerHTML = '<p class="perf-sub">Sin diferencias de cartas entre estas versiones.</p>';
+  } else {
+    diffs.forEach(d => {
+      const row = document.createElement('div');
+      row.className = 'diff-card-row';
+
+      const photoWrap = document.createElement('div');
+      photoWrap.className = 'diff-card-photo';
+      photoWrap.appendChild(cardPhotoBox(d.code));
+
+      const info = document.createElement('div');
+      info.className = 'diff-card-info';
+      const nameLine = document.createElement('span');
+      nameLine.textContent = cardNames[d.code] || d.code;
+      const codeLine = document.createElement('span');
+      codeLine.className = 'diff-card-code';
+      codeLine.textContent = d.code;
+      info.appendChild(nameLine);
+      info.appendChild(codeLine);
+
+      const qty = document.createElement('span');
+      if (d.oldQty === 0) {
+        qty.className = 'diff-card-qty added';
+        qty.textContent = 'Anadida (x' + d.newQty + ')';
+      } else if (d.newQty === 0) {
+        qty.className = 'diff-card-qty removed';
+        qty.textContent = 'Quitada (x' + d.oldQty + ')';
+      } else {
+        qty.className = 'diff-card-qty' + (d.newQty > d.oldQty ? ' added' : ' removed');
+        qty.textContent = 'x' + d.oldQty + ' -> x' + d.newQty;
+      }
+
+      row.appendChild(photoWrap);
+      row.appendChild(info);
+      row.appendChild(qty);
+      box.appendChild(row);
+    });
+  }
+
+  document.getElementById('deck-version-diff-overlay').classList.add('show');
+}
+
+document.getElementById('deck-version-diff-close').addEventListener('click', () => {
+  document.getElementById('deck-version-diff-overlay').classList.remove('show');
+});
+document.getElementById('deck-version-diff-overlay').addEventListener('click', (e) => {
+  if (e.target.id === 'deck-version-diff-overlay') e.target.classList.remove('show');
+});
 
 function renderLeaderStats() {
   const statsBox = document.getElementById('leader-stats-box');
